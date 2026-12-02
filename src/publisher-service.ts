@@ -102,28 +102,21 @@ export class PublisherService {
     );
     const masthead = `<header class="masthead"><img class="ornament" src="${ornament}" alt=""/><h1>${title}</h1><p class="edition">${this.editionDateLabel}</p></header>`;
     const colophon = `<div class="colophon"><img src="${divider}" alt=""/></div>`;
-    const bodies: { title: string; fragments: string[] }[] = [];
+    const sections: string[][] = [];
     for (const element of this.elements) {
       const content = escapeMarkup(element.content);
       if (element.type === 'title') {
-        bodies.push({ title: element.content, fragments: [`<h2>${content}</h2>`] });
+        sections.push([`<h2>${content}</h2>`]);
         continue;
       }
 
-      const body = bodies.at(-1);
-      if (!body) throw new Error('The first edition element must be a title.');
-      if (element.type === 'headline') body.fragments.push(`<h3>${content}</h3>`);
-      else if (element.type === 'text') body.fragments.push(`<p class="text">${content}</p>`);
-      else if (element.content) body.fragments.push(`<p class="note"><em>${content}</em></p>`);
+      const section = sections.at(-1);
+      if (!section) throw new Error('The first edition element must be a title.');
+      if (element.type === 'headline') section.push(`<h3>${content}</h3>`);
+      else if (element.type === 'text') section.push(`<p class="text">${content}</p>`);
+      else if (element.content) section.push(`<p class="note"><em>${content}</em></p>`);
     }
-    const chapters = bodies.map(({ title, fragments }, index) => ({
-      title,
-      insertTitle: false,
-      html:
-        (index === 0 ? masthead : '') +
-        `<section>${fragments.join('')}</section>` +
-        (index === bodies.length - 1 ? colophon : ''),
-    }));
+    const body = sections.map((section) => `<section>${section.join('')}</section>`).join('');
     const epub = await generateEpub({
       title,
       id: randomUUID(),
@@ -133,7 +126,7 @@ export class PublisherService {
         if (input === ornament || input === divider) return fetch(input);
         throw new Error('Unexpected artwork URL.');
       },
-      chapters,
+      chapters: [{ title, insertTitle: false, html: masthead + body + colophon }],
       ...(!this.isDemo && {
         description:
           'Forecasts, when available, use Open-Meteo data (https://open-meteo.com/) under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).',
