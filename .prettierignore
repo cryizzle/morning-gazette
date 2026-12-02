@@ -1,0 +1,10 @@
+.local/
+editions/
+gazette.env
+credentials.json
+package-lock.json
+.env
+.env.*
+client_secret*.json
+*google-token.json
+*.session

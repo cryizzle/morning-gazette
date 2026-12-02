@@ -43,7 +43,9 @@ async function main() {
       phoneNumber: () => terminal.question('Telegram phone number, including country code: '),
       phoneCode: () => secret('Telegram login code: '),
       password: () => secret('Telegram two-step verification password: '),
-      onError: (error: Error) => { throw error; },
+      onError: (error: Error) => {
+        throw error;
+      },
     });
     await file.writeFile(session.save() + '\n');
     console.log(`Saved the Telegram session to ${path}`);
@@ -59,9 +61,13 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(`Telegram authorization failed: ${error.code === 'EEXIST'
-    ? 'A session file already exists. Set GAZETTE_TELEGRAM_SESSION_FILE to a new path to authorize again.'
-    : error.errorMessage || error.code || error.message}`);
+main().catch((error) => {
+  console.error(
+    `Telegram authorization failed: ${
+      error.code === 'EEXIST'
+        ? 'A session file already exists. Set GAZETTE_TELEGRAM_SESSION_FILE to a new path to authorize again.'
+        : error.errorMessage || error.code || error.message
+    }`,
+  );
   process.exitCode = 1;
 });
