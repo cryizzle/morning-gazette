@@ -16,7 +16,8 @@ cp gazette.env.example gazette.env
 npm start
 ```
 
-The demo is offline. The live EPUB goes to `editions/morning-gazette.epub`.
+The demo is offline. The live EPUB goes to `editions/morning-gazette-YYYY-MM-DD.epub` using the
+Amsterdam date.
 Set your inference endpoint, model, and API key in `gazette.env`.
 Put the authorized Google OAuth token at `.local/gazette-google-token.json`,
 or set `GAZETTE_GOOGLE_TOKEN` to an existing token. The Google token needs
@@ -42,8 +43,19 @@ CRON_TZ=Europe/Amsterdam
 30 6 * * * cd /opt/morning-gazette && /usr/bin/node --env-file=gazette.env src/gazette.ts >> .local/gazette.log 2>&1
 ```
 
-The output replaces the old EPUB after successful generation. Calibre import
-is a separate step.
+### Publish to Calibre
+
+On the Calibre host, set `GAZETTE_CALIBRE_LIBRARY` in `gazette.env` to the
+actual library directory containing `metadata.db`. Install Calibre or set
+`GAZETTE_CALIBREDB` to the absolute path to its CLI. Run
+`npm start -- --publish` and add `--publish` to the scheduled command once
+you have tested it on the host.
+
+The publisher archives the dated EPUB first. It adds today's dated entry or
+updates it on a same-day retry. After confirming the EPUB in Calibre, it
+sends older managed Gazette entries to Calibre's trash when their archive
+copies exist. Existing books without the `Morning Gazette Daily` tag are
+outside this rotation. Keep the `editions/` directory on persistent storage.
 
 ## Artwork
 

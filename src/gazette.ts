@@ -3,6 +3,7 @@ import { dirname, resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { publishCalibre } from './calibre.ts';
 
 type Story = [headline: string, text: string];
 type Section = [title: string, stories: Story[], note?: string];
@@ -11,7 +12,7 @@ const zone = 'Europe/Amsterdam';
 const title = 'The Morning Gazette';
 const env = process.env;
 const options = parseArgs({ options: {
-  demo: { type: 'boolean' }, output: { type: 'string', default: 'editions/morning-gazette.epub' },
+  demo: { type: 'boolean' }, publish: { type: 'boolean' }, output: { type: 'string' },
   'google-token': { type: 'string' }, 'calendar-id': { type: 'string' },
   telegram: { type: 'string', multiple: true }, channel: { type: 'string', multiple: true },
 }}).values;
@@ -302,6 +303,11 @@ async function epub(output: string, now: Date, sections: Section[]) {
 
 async function main() {
   const now = new Date();
+  const date = day(now);
+  if (options.publish && (options.demo || options.output)) {
+    throw new Error('Publishing requires a live issue in the dated editions archive. Omit --demo and --output.');
+  }
+  const output = options.output ?? `editions/morning-gazette-${date}.epub`;
   const since = now.getTime() - 86_400_000;
   const sections: Section[] = [];
   if (options.demo) {
@@ -329,8 +335,9 @@ async function main() {
       live.note || 'No unread text in unmuted Telegram conversations.']);
     if (exported) sections.push(exported);
   }
-  await epub(options.output, now, sections);
-  console.log(`Wrote ${options.output}`);
+  await epub(output, now, sections);
+  console.log(`Wrote ${output}`);
+  if (options.publish) await publishCalibre(output, date);
 }
 process.umask(0o077);
 main().catch(error => {
