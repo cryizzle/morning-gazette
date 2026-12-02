@@ -1,0 +1,13 @@
+node_modules/
+gazette.env
+.env
+.env.*
+.local/
+editions/
+*.epub
+*.session
+*.log
+credentials.json
+client_secret*.json
+*google-token.json
+.DS_Store

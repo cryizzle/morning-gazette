@@ -1,0 +1,16 @@
+{
+  "name": "morning-gazette",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=gazette.env src/gazette.ts",
+    "demo": "node src/gazette.ts --demo --output editions/demo.epub",
+    "telegram:auth": "node --env-file=gazette.env src/telegram-auth.ts"
+  },
+  "dependencies": {
+    "teleproto": "^1.234.0"
+  }
+}
