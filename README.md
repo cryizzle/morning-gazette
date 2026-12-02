@@ -1,14 +1,20 @@
 # The Morning Gazette
 
-A private Regency-style morning newspaper for Kobo. Each issue includes today's
-Google Calendar, important unread Gmail, a Utrecht forecast, and dispatches
-from unread Telegram conversations. The Gazette sends selected Gmail previews
-and Telegram text to its configured model. Calendar and weather are formatted
-directly.
+A private Regency-style morning newspaper for Kobo.
+
+## Supported sources
+
+- **Google Calendar** — today's events.
+- **Gmail** — recent messages marked Important and Unread.
+- **Telegram** — unread messages from unmuted channels, groups, and private chats.
+- **Open-Meteo** — today's Utrecht forecast.
+
+The Gazette sends selected Gmail previews and Telegram text to its configured
+model. Calendar and weather are formatted directly.
 
 ## Local setup
 
-Requires Node.js 24+ and the `zip` command.
+Requires Node.js 24+.
 
 ```sh
 npm ci
@@ -16,7 +22,7 @@ npm run demo
 ```
 
 The offline demo uses fictional content and writes `editions/demo.epub`.
-For a live edition, copy `gazette.env.example` to `gazette.env` and configure
+For a live edition, copy `gazette.env.example` to `.local/gazette.env` and configure
 the following sources.
 
 ### Google Calendar and Gmail
@@ -33,12 +39,14 @@ Save the authorized-user token JSON with `client_id`, `client_secret`, and
 `GAZETTE_GOOGLE_TOKEN` to its path. Keep the Desktop client JSON in `.local/`.
 Personal mode is limited to the account that created the client and is exempt
 from the seven-day Testing token expiration. The calendar defaults to primary.
-Gmail includes messages marked both Important and Unread in the last 24 hours.
+Gmail defaults to messages marked both Important and Unread in the last 24 hours.
+Set `GAZETTE_GMAIL_LABEL_IDS` to a comma-separated list to change the filter.
+An empty value includes messages regardless of label.
 [Google's Personal mode guide](https://support.google.com/cloud/answer/15544987?hl=en#personal-mode)
 
 ### Inference
 
-Live runs require an OpenAI-compatible chat completions URL and model.
+For AI summaries, configure an OpenAI-compatible chat completions URL and model.
 The current deployment uses the Gemini Developer API:
 
 ```sh
@@ -49,23 +57,21 @@ export GAZETTE_API_KEY='your-gemini-api-key'
 
 Use a [Gemini API key](https://aistudio.google.com/apikey), which can belong to
 the same Cloud project as the OAuth client. The Gazette skips inference for
-empty text sources. If inference fails, the previous edition stays available.
+empty text sources. If a client is missing, the Gazette logs a warning and
+continues with the other sources. If configured inference fails, the previous
+edition stays available. Set `GAZETTE_SYSTEM_PROMPT` to customise the editorial
+voice. The Gazette still supplies source context and the required JSON format.
 
 ### Telegram
 
 Create an app at [Telegram API development tools](https://my.telegram.org/apps),
-set its API ID and hash in `gazette.env`, and run `npm run telegram:auth`.
+set its API ID and hash in `.local/gazette.env`, and run `npm run telegram:auth`.
 The session defaults to `.local/gazette-telegram.session`.
 
 Live Telegram includes unmuted private chats, groups, and channels. The Gazette
 reads up to five unread text items per conversation and twenty total without
 marking them read. Optionally set `GAZETTE_TELEGRAM_CHANNELS` to a comma-separated
-list of handles, exact names, or IDs to narrow the selection. To use Telegram
-Desktop exports instead, run:
-
-```sh
-npm start -- --telegram result.json --channel 'Local News'
-```
+list of handles, exact names, or IDs to narrow the selection.
 
 ### Generate an edition
 
@@ -73,9 +79,18 @@ npm start -- --telegram result.json --channel 'Local News'
 npm start
 ```
 
+Run `npm start -- --publish` to also publish the issue to Calibre.
 The live EPUB goes to `editions/morning-gazette-YYYY-MM-DD.epub`, using the
 Amsterdam date. The Utrecht forecast comes from Open-Meteo and needs no API key.
-Keep `gazette.env`, `.local/`, and `editions/` private. Git ignores them.
+Keep `.local/`, `editions/`, and any root-level `gazette.env` private. Git ignores them.
+
+### Timezone and forecast location
+
+Set `GAZETTE_TIME_ZONE` in `.local/gazette.env` to change the edition's timezone.
+Set `GAZETTE_WEATHER_LOCATION`, `GAZETTE_WEATHER_LATITUDE`, and
+`GAZETTE_WEATHER_LONGITUDE` for the forecast location. The forecast uses the
+edition timezone by default. Set `GAZETTE_WEATHER_TIME_ZONE` when needed. The
+configuration defaults are set by `GazetteService`.
 
 ## Home server and Calibre
 
@@ -84,10 +99,10 @@ The current deployment runs directly on the Calibre host at
 `Europe/Amsterdam` timezone:
 
 ```cron
-30 6 * * * /home/crystal/apps/morning-gazette/.local/run-daily >> /home/crystal/apps/morning-gazette/.local/gazette.log 2>&1
+30 6 * * * "$HOME/apps/morning-gazette/.local/run-daily" >> "$HOME/apps/morning-gazette/.local/gazette.log" 2>&1
 ```
 
-The host-local launcher uses `flock`, app-local Node and zip, and the Calibre CLI
+The host-local launcher uses `flock`, app-local Node, and the Calibre CLI
 in the existing Calibre-Web container. Its launcher, credentials, and logs
 live in `.local/`.
 
@@ -108,10 +123,11 @@ npm run check
 npm run demo
 ```
 
-`npm run check` runs ESLint and checks Prettier formatting. Use
+`npm run check` runs TypeScript, ESLint, and Prettier checks. Use
 `npm run format` to apply formatting.
 
-## Artwork
+## Credits
 
+- The forecast uses [Open-Meteo](https://open-meteo.com/) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), adapted and rounded for the Gazette.
 - [Printer's ornament from Edward Hyde's _British Wonders_ (1717)](<https://commons.wikimedia.org/wiki/File:British_Wonders_-_Hyde_(1717)_-_printer%27s_ornament_1.png>)
 - [Divider from the 1856 edition of Mary Rowlandson's narrative](https://commons.wikimedia.org/wiki/File:Divider_ornament.png)

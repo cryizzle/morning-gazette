@@ -8,3 +8,4 @@ package-lock.json
 client_secret*.json
 *google-token.json
 *.session
+gazette.env.bak

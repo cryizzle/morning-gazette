@@ -6,19 +6,31 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node --env-file=gazette.env src/gazette.ts",
-    "demo": "node src/gazette.ts --demo --output editions/demo.epub",
-    "telegram:auth": "node --env-file=gazette.env src/telegram-auth.ts",
+    "start": "node --env-file-if-exists=gazette.env --env-file-if-exists=.local/gazette.env src/gazette.ts",
+    "demo": "node src/gazette.ts --demo",
+    "telegram:auth": "node --env-file-if-exists=gazette.env --env-file-if-exists=.local/gazette.env src/telegram-auth.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run lint && npm run format:check"
+    "check": "npm run typecheck && npm run lint && npm run format:check",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@googleapis/calendar": "^20.2.0",
+    "@googleapis/gmail": "^22.1.0",
+    "@voidberg/quarto": "^0.4.0",
+    "escape-html": "^1.0.3",
+    "google-auth-library": "^11.3.4",
+    "lodash": "^4.18.1",
+    "luxon": "^3.7.2",
     "teleproto": "^1.234.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/escape-html": "^1.0.4",
+    "@types/lodash": "^4.17.28",
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^24.19.4",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.1",

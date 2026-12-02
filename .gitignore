@@ -11,3 +11,4 @@ credentials.json
 client_secret*.json
 *google-token.json
 .DS_Store
+gazette.env.bak
