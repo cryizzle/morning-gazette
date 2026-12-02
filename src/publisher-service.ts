@@ -8,7 +8,7 @@ import { escapeMarkup, localTime } from './util.ts';
 
 export type Element = {
   content: string;
-  type: 'title' | 'headline' | 'text' | 'note';
+  type: 'title' | 'headline' | 'text' | 'note' | 'editor';
 };
 
 export type PublisherFlags = { demo?: boolean; publish?: boolean };
@@ -50,6 +50,7 @@ export class PublisherService {
         { type: 'title', content: 'Today’s Engagements' },
         { type: 'headline', content: 'Visit to the Bookseller' },
         { type: 'text', content: '10:00 – 10:30' },
+        { type: 'editor', content: 'Bring your list, lest the shelves make one for you.' },
         { type: 'title', content: 'The Weather at ' + options.weatherLocation },
         { type: 'headline', content: 'The Thermometer and Rain' },
         {
@@ -114,7 +115,7 @@ export class PublisherService {
       if (!section) throw new Error('The first edition element must be a title.');
       if (element.type === 'headline') section.push(`<h3>${content}</h3>`);
       else if (element.type === 'text') section.push(`<p class="text">${content}</p>`);
-      else if (element.content) section.push(`<p class="note"><em>${content}</em></p>`);
+      else if (element.content) section.push(`<p class="${element.type}"><em>${content}</em></p>`);
     }
     const body = sections.map((section) => `<section>${section.join('')}</section>`).join('');
     const epub = await generateEpub({
@@ -147,6 +148,7 @@ export class PublisherService {
         h3 { font-size: 1.18em; line-height: 1.2; margin: 0 0 0.2em; page-break-after: avoid; break-after: avoid; }
         p + h3 { border-top: 0.06em solid; padding-top: 0.68em; margin-top: 0.68em; }
         p.text { margin: 0; orphans: 2; widows: 2; }
+        p.editor { text-align: right; margin: 0.3em 0 0; }
         p.note { margin: 0.8em 0 0; }
       `,
     });
