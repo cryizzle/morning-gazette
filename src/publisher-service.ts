@@ -28,7 +28,7 @@ export class PublisherService {
   readonly isDemo: boolean;
   readonly editionTimestamp: number;
   private readonly shouldPublish: boolean;
-  private readonly editionDate: string;
+  readonly editionDate: string;
   private readonly editionDateLabel: string;
   private readonly elements: Element[] = [];
 
@@ -71,6 +71,19 @@ export class PublisherService {
           type: 'text',
           content: 'Our correspondent reports that the walking party sets out at nine.',
         },
+        { type: 'title', content: 'Recipe of the Day' },
+        { type: 'headline', content: 'Spaghetti with Garlic and Oil' },
+        {
+          type: 'text',
+          content:
+            'For two. Two handfuls of spaghetti, three cloves of garlic, a few spoonfuls of olive oil, a pinch of chilli flakes and salt.',
+        },
+        {
+          type: 'text',
+          content:
+            'Boil the spaghetti in salted water till just tender, reserving a little of the water. In a pan, warm the sliced garlic and chilli gently in the oil until the garlic is pale gold. Toss the spaghetti in the pan with a splash of its water and serve at once.',
+        },
+        { type: 'editor', content: 'The garlic will announce supper before you do.' },
         { type: 'note', content: 'A specimen issue. These notices are fictitious.' },
       );
     }

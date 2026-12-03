@@ -37,6 +37,21 @@ const editorGuidance = [
   'Skip the aside when context is thin, it would merely repeat the item, or humour would be insensitive. Do not invent facts, promises, obligations, or forecast details.',
 ].join(' ');
 
+const dinnerCuisines = [
+  'Fujianese',
+  'Singaporean',
+  'Dutch',
+  'Cantonese (Guangdong)',
+  'Malaysian',
+  'English',
+  'Hakka',
+  'Thai',
+  'Italian',
+  'Teochew',
+  'Indonesian',
+  'French',
+];
+
 type Mail = {
   sender: string;
   subject: string;
@@ -516,6 +531,68 @@ export class GazetteService {
     }
   }
 
+  private async generateDinnerRecipe(): Promise<Element[]> {
+    const heading: Element = { type: 'title', content: 'Recipe of the Day' };
+    const unavailable: Element[] = [
+      heading,
+      { type: 'note', content: 'Our cook has sent no receipt for this evening.' },
+    ];
+    if (!this.inferenceClient) {
+      console.warn('Skipped dinner recipe: inference client not set up.');
+      return unavailable;
+    }
+
+    const date = this.publisher.editionDate;
+    const day = DateTime.fromISO(date, { zone: 'utc' }).diff(DateTime.utc(1970), 'days').days;
+    const cuisineIndex =
+      ((day % dinnerCuisines.length) + dinnerCuisines.length) % dinnerCuisines.length;
+    const cuisine = dinnerCuisines[cuisineIndex];
+
+    try {
+      const response = await this.inferenceClient([
+        {
+          role: 'system',
+          content: [
+            'Choose one recognizable dinner dish from the assigned cuisine for two people. Vary your choice with the edition date. Favour a straightforward weeknight supper and mention a simple accompaniment if needed to make it a meal.',
+            'Give a short ingredient list with useful household quantities, such as two chicken breasts or a pinch of salt. Avoid exact weights and specialty equipment. Include every essential ingredient.',
+            'Give simple directions in three to five short sentences in the manner of a Regency cookbook, with plain imperatives such as “Take” or “Let it simmer”. Use practical heat, timing and doneness cues where needed. Keep the dish true to its cuisine and use its real name.',
+            'Add a single brief, witty Regency editor’s aside about the dish or a practical serving tip. Return only a JSON object with nonempty string fields title, ingredients, directions and comment.',
+          ].join(' '),
+        },
+        { role: 'user', content: JSON.stringify({ cuisine, date }) },
+      ]);
+      const recipe = parseInferenceJson(response) as {
+        title?: unknown;
+        ingredients?: unknown;
+        directions?: unknown;
+        comment?: unknown;
+      };
+      const { title, ingredients, directions, comment } = recipe;
+      if (
+        typeof title !== 'string' ||
+        !title.trim() ||
+        typeof ingredients !== 'string' ||
+        !ingredients.trim() ||
+        typeof directions !== 'string' ||
+        !directions.trim() ||
+        typeof comment !== 'string' ||
+        !comment.trim()
+      ) {
+        throw new Error('Incomplete dinner recipe.');
+      }
+      return [
+        heading,
+        { type: 'headline', content: compactText(title, 160) },
+        { type: 'text', content: 'For two. ' + compactText(ingredients, 700) },
+        { type: 'text', content: compactText(directions, 1200) },
+        ...editorElement(comment),
+      ];
+    } catch {
+      console.warn('Skipped dinner recipe: inference request or response failed.');
+      return unavailable;
+    }
+  }
+
   async run(): Promise<void> {
     if (this.publisher.isDemo) {
       await this.publisher.publish();
@@ -535,6 +612,7 @@ export class GazetteService {
         live.posts.length ? this.newsEditor('Telegram', live.posts) : [],
       ]);
       const [editedEvents, editedWeather] = await this.annotateCalendarAndWeather(events, weather);
+      const recipe = await this.generateDinnerRecipe();
       let mailNote = '';
       if (!this.googleClient)
         mailNote = 'The morning post could not be consulted for this edition.';
@@ -564,6 +642,7 @@ export class GazetteService {
         { type: 'title', content: 'From Our Correspondents' },
         ...telegramDispatches,
         { type: 'note', content: telegramNote },
+        ...recipe,
       );
     } finally {
       await this.stopClients();
