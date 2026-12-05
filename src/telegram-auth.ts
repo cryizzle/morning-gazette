@@ -1,8 +1,10 @@
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { stdin, stdout } from 'node:process';
+import { TelegramClient } from 'teleproto';
+import { StringSession } from 'teleproto/sessions';
 import { defaultTelegramSessionPath } from './util.ts';
 
 async function main() {
@@ -13,8 +15,6 @@ async function main() {
   }
   if (!stdin.isTTY) throw new Error('Run this command in an interactive terminal.');
 
-  const { TelegramClient } = await import('teleproto');
-  const { StringSession } = await import('teleproto/sessions');
   const path = process.env.GAZETTE_TELEGRAM_SESSION_FILE || defaultTelegramSessionPath;
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const file = await open(path, 'wx', 0o600);
@@ -52,7 +52,6 @@ async function main() {
     console.log(`Saved the Telegram session to ${path}`);
   } catch (error) {
     await file.close();
-    const { unlink } = await import('node:fs/promises');
     await unlink(path);
     throw error;
   } finally {

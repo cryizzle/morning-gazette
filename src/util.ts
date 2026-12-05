@@ -9,6 +9,10 @@ export function escapeMarkup(text: string): string {
   return escapeHtml(text.replace(/\p{Cc}/gu, ' '));
 }
 
+export function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 export function compactText(text: string, maxLength: number): string {
   return text.replace(/\s+/gu, ' ').trim().slice(0, maxLength);
 }
