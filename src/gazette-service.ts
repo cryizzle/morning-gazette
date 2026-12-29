@@ -1,8 +1,8 @@
+import type { GazetteEventsClient, MailPreview } from './gazette-events-client.ts';
+import { GoogleClient } from './google-client.ts';
+import { MacroClient } from './macro-client.ts';
 import { DateTime } from 'luxon';
 import lodash from 'lodash';
-import { calendar, type calendar_v3 } from '@googleapis/calendar';
-import { gmail } from '@googleapis/gmail';
-import { OAuth2Client } from 'google-auth-library';
 import { Api, TelegramClient } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
 import { PublisherService, type Element, type PublisherFlags } from './publisher-service.ts';
@@ -15,10 +15,20 @@ import {
   readOptionalTextFile,
 } from './util.ts';
 
+const sourceProviders = ['google', 'macro', 'off'] as const;
+type SourceProvider = (typeof sourceProviders)[number];
+
+function parseSourceProvider(value?: string): SourceProvider {
+  const name = value?.trim();
+  return sourceProviders.find((option) => option === name) ?? 'off';
+}
+
 type GazetteOptions = {
+  sourceProvider: SourceProvider;
+  macro: { key?: string; account?: string; calendarId?: string; mailLabelIds: string[] };
   timeZone: string;
   weather: { location: string; latitude: number; longitude: number; timeZone: string };
-  google: { tokenPath: string; calendarId: string; gmailLabelIds: string[] };
+  google: { tokenPath: string; calendarId: string; mailLabelIds: string[] };
   inference: { url?: string; model?: string; apiKey?: string; systemPrompt: string };
   telegram: {
     selectors: string[];
@@ -55,10 +65,7 @@ const dinnerCuisines = [
   'French',
 ];
 
-type Mail = {
-  sender: string;
-  subject: string;
-  text: string;
+type Mail = MailPreview & {
   conversation?: 'channel' | 'chat';
 };
 
@@ -106,17 +113,14 @@ type Forecast = {
     sunset: string[];
   };
 };
-type GoogleToken = { client_id: string; client_secret: string; refresh_token: string };
 type EditorMessage = { role: 'system' | 'user'; content: string };
 type InferenceResponse = { choices?: { message?: { content?: string | null } }[] };
-type GoogleClient = { gmail: ReturnType<typeof gmail>; calendar: ReturnType<typeof calendar> };
 type InferenceClient = (messages: EditorMessage[]) => Promise<InferenceResponse>;
 type WeatherClient = (params: URLSearchParams) => Promise<Forecast>;
 
 export class GazetteService {
   private readonly options: GazetteOptions;
   private readonly publisher: PublisherService;
-  private googleClient?: GoogleClient;
   private inferenceClient?: InferenceClient;
   private telegramClient?: TelegramClient;
   private weatherClient?: WeatherClient;
@@ -125,6 +129,13 @@ export class GazetteService {
     const editionTimeZone = env.GAZETTE_TIME_ZONE?.trim() || 'Europe/Amsterdam';
     const options: GazetteOptions = {
       timeZone: editionTimeZone,
+      sourceProvider: parseSourceProvider(env.GAZETTE_EVENTS_PROVIDER),
+      macro: {
+        mailLabelIds: commaSeparated(env.GAZETTE_MACRO_MAIL_LABEL_IDS ?? ''),
+        key: env.MACRO_API_KEY?.trim(),
+        account: env.GAZETTE_MACRO_ACCOUNT?.trim(),
+        calendarId: env.GAZETTE_MACRO_CALENDAR_ID?.trim(),
+      },
       weather: {
         location: env.GAZETTE_WEATHER_LOCATION?.trim() || 'Utrecht',
         latitude: Number(env.GAZETTE_WEATHER_LATITUDE?.trim() || 52.0907),
@@ -132,9 +143,9 @@ export class GazetteService {
         timeZone: env.GAZETTE_WEATHER_TIME_ZONE?.trim() || editionTimeZone,
       },
       google: {
+        mailLabelIds: commaSeparated(env.GAZETTE_GMAIL_LABEL_IDS ?? ''),
         tokenPath: env.GAZETTE_GOOGLE_TOKEN ?? '.local/gazette-google-token.json',
         calendarId: env.GAZETTE_CALENDAR_ID ?? 'primary',
-        gmailLabelIds: commaSeparated(env.GAZETTE_GMAIL_LABEL_IDS ?? 'IMPORTANT,UNREAD'),
       },
       inference: {
         url: env.GAZETTE_CHAT_URL,
@@ -184,7 +195,6 @@ export class GazetteService {
       if (!response.ok) throw new Error(`Open-Meteo returned HTTP ${response.status}`);
       return response.json();
     };
-    this.googleClient = await optionalSource('Google setup', () => this.createGoogleClient());
     await optionalSource('Telegram setup', () => this.startTelegramClient());
   }
 
@@ -217,104 +227,46 @@ export class GazetteService {
       await optionalSource('Telegram disconnect', () => this.telegramClient?.disconnect());
     } finally {
       this.telegramClient = undefined;
-      this.googleClient = undefined;
       this.inferenceClient = undefined;
       this.weatherClient = undefined;
     }
   }
 
-  private async createGoogleClient(): Promise<GoogleClient | undefined> {
-    const tokenText = await readOptionalTextFile(this.options.google.tokenPath);
-    if (!tokenText?.trim()) return;
-    const token: GoogleToken = JSON.parse(tokenText);
-    const auth = new OAuth2Client({ clientId: token.client_id, clientSecret: token.client_secret });
-    auth.setCredentials({ refresh_token: token.refresh_token });
-    await auth.getAccessToken();
-    return { gmail: gmail({ version: 'v1', auth }), calendar: calendar({ version: 'v3', auth }) };
+  private async getEventsClient(): Promise<GazetteEventsClient | undefined> {
+    const { sourceProvider, google, macro } = this.options;
+    switch (sourceProvider) {
+      case 'google':
+        return GoogleClient.connect(google.tokenPath, google.calendarId, google.mailLabelIds);
+      case 'macro':
+        return macro.key && macro.account
+          ? new MacroClient(macro.key, macro.account, macro.mailLabelIds, macro.calendarId)
+          : undefined;
+      case 'off':
+        return undefined;
+    }
   }
 
-  private async getMail(since: number): Promise<Mail[]> {
-    if (!this.googleClient) {
-      console.warn('Skipped Gmail: Google client not set up.');
-      return [];
-    }
-    const { data: listing } = await this.googleClient.gmail.users.messages.list({
-      userId: 'me',
-      labelIds: this.options.google.gmailLabelIds,
-      q: `after:${Math.floor(since / 1000)}`,
-      maxResults: 12,
-    });
-    const previews: Promise<Mail>[] = [];
-    for (const { id } of listing.messages ?? []) {
-      if (!id) continue;
-      const preview = this.googleClient.gmail.users.messages
-        .get({ userId: 'me', id, format: 'full', fields: 'snippet,payload(headers)' })
-        .then(({ data: item }) => {
-          const headers = new Map(
-            (item.payload?.headers ?? []).flatMap(({ name, value }) =>
-              name && value != null ? [[name.toLowerCase(), value] as const] : [],
-            ),
-          );
-          return {
-            sender: compactText(headers.get('from') ?? 'Unknown sender', 160),
-            subject: compactText(headers.get('subject') ?? '(No subject)', 160),
-            text: compactText(item.snippet ?? '', 1200),
-          };
-        });
-      previews.push(preview);
-    }
-    const results = await Promise.allSettled(previews);
-    if (results.length && results.every(({ status }) => status === 'rejected')) {
-      throw new Error('No Gmail previews could be fetched.');
-    }
-    const mail = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-    if (mail.length < results.length) console.warn('Some Gmail previews could not be fetched.');
-    return mail;
-  }
-
-  private async getCalendarEvents(now: Date): Promise<Element[]> {
-    if (!this.googleClient) {
-      console.warn('Skipped Calendar: Google client not set up.');
-      return [];
-    }
+  private async getCalendarEvents(client: GazetteEventsClient | undefined, now: Date) {
     const startOfDay = localTime(now, this.options.timeZone).startOf('day');
     const endOfDay = startOfDay.plus({ days: 1 });
-    const params: calendar_v3.Params$Resource$Events$List = {
-      calendarId: this.options.google.calendarId,
-      timeMin: startOfDay.toUTC().toISO()!,
-      timeMax: endOfDay.toUTC().toISO()!,
-      singleEvents: true,
-      orderBy: 'startTime',
-      fields: 'nextPageToken,items(summary,start,end,attendees(self,responseStatus))',
+    const formatEvent = (
+      summary?: string | null,
+      startTime?: string | null,
+      endTime?: string | null,
+    ): Element[] => {
+      const start = startTime ? localTime(new Date(startTime), this.options.timeZone) : undefined;
+      const end = endTime ? localTime(new Date(endTime), this.options.timeZone) : undefined;
+      const time =
+        start && end
+          ? `${start < startOfDay ? 'Continued from an earlier day' : start.toFormat('HH:mm')} – ${end >= endOfDay ? 'Beyond midnight' : end.toFormat('HH:mm')}`
+          : 'Throughout the day';
+      return [
+        { type: 'headline', content: summary || 'Engagement' },
+        { type: 'text', content: time },
+      ];
     };
-    const elements: Element[] = [];
-    while (true) {
-      const { data: page } = await this.googleClient.calendar.events.list(params);
-      for (const event of page.items ?? []) {
-        if (
-          event.attendees?.some(
-            (attendee) => attendee.self && attendee.responseStatus === 'declined',
-          )
-        )
-          continue;
-        const start = event.start?.dateTime
-          ? localTime(new Date(event.start.dateTime), this.options.timeZone)
-          : undefined;
-        const end = event.end?.dateTime
-          ? localTime(new Date(event.end.dateTime), this.options.timeZone)
-          : undefined;
-        const time =
-          start && end
-            ? `${start < startOfDay ? 'Continued from an earlier day' : start.toFormat('HH:mm')} – ${end >= endOfDay ? 'Beyond midnight' : end.toFormat('HH:mm')}`
-            : 'Throughout the day';
-        elements.push(
-          { type: 'headline', content: event.summary || 'Engagement' },
-          { type: 'text', content: time },
-        );
-      }
-      if (!page.nextPageToken) return elements;
-      params.pageToken = page.nextPageToken;
-    }
+    const events = await client?.getEvents(startOfDay, endOfDay);
+    return events?.flatMap(({ summary, start, end }) => formatEvent(summary, start, end));
   }
 
   private createInferenceClient(): InferenceClient | undefined {
@@ -696,9 +648,12 @@ export class GazetteService {
     try {
       await this.startClients();
       const now = new Date(this.publisher.editionTimestamp);
+      const client = await optionalSource(this.options.sourceProvider + ' setup', () =>
+        this.getEventsClient(),
+      );
       const [events, mail, weather, live] = await Promise.all([
-        optionalSource('Calendar', () => this.getCalendarEvents(now)),
-        optionalSource('Gmail', () => this.getMail(now.getTime() - 86_400_000)),
+        optionalSource('Calendar', () => this.getCalendarEvents(client, now)),
+        optionalSource('Mail', () => client?.getMail(now.getTime() - 86_400_000)),
         this.getWeather(now),
         optionalSource('Telegram', () => this.getTelegramMessages(this.options.telegram.selectors)),
       ]);
@@ -713,8 +668,7 @@ export class GazetteService {
       const recipe = await this.generateDinnerRecipe();
       const history = await this.generateOnThisDay();
       let mailNote = '';
-      if (!this.googleClient || !mail)
-        mailNote = 'The morning post could not be consulted for this edition.';
+      if (!mail) mailNote = 'The morning post could not be consulted for this edition.';
       else if (mail.length && !dispatches?.length)
         mailNote = 'The correspondence could not be prepared for this edition.';
       else if (!mail.length) mailNote = 'No recent letters match your selection.';
@@ -725,21 +679,28 @@ export class GazetteService {
           ? 'Our correspondents’ dispatches could not be prepared for this edition.'
           : live.note || 'There are no unread dispatches from our correspondents.';
       this.publisher.addElements(
-        { type: 'title', content: 'Today’s Engagements' },
-        ...editedEvents,
-        {
-          type: 'note',
-          content:
-            this.googleClient && events
-              ? events.length
-                ? ''
-                : 'No engagements are entered for today.'
-              : 'The diary could not be consulted for this edition.',
-        },
+        ...(this.options.sourceProvider === 'off'
+          ? []
+          : [
+              { type: 'title', content: 'Today’s Engagements' } as const,
+              ...editedEvents,
+              {
+                type: 'note',
+                content: events
+                  ? events.length
+                    ? ''
+                    : 'No engagements are entered for today.'
+                  : 'The diary could not be consulted for this edition.',
+              } as const,
+            ]),
         ...editedWeather,
-        { type: 'title', content: 'The Morning Post' },
-        ...(dispatches ?? []),
-        { type: 'note', content: mailNote },
+        ...(this.options.sourceProvider === 'off'
+          ? []
+          : [
+              { type: 'title', content: 'The Morning Post' } as const,
+              ...(dispatches ?? []),
+              { type: 'note', content: mailNote } as const,
+            ]),
         { type: 'title', content: 'From Our Correspondents' },
         ...(telegramDispatches ?? []),
         { type: 'note', content: telegramNote },

@@ -4,6 +4,7 @@ import { dirname, resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { generateEpub } from '@voidberg/quarto';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { escapeMarkup, localTime } from './util.ts';
 
 export type Element = {
@@ -170,7 +171,7 @@ export class PublisherService {
     const scratch = await mkdtemp(join(directory, '.gazette-'));
     try {
       const draft = join(scratch, 'issue.epub');
-      await writeFile(draft, epub);
+      await writeFile(draft, nameGazetteTitlePage(epub));
       await rename(draft, resolve(output));
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -252,4 +253,18 @@ export class PublisherService {
       await rmdir(lock);
     }
   }
+}
+
+function nameGazetteTitlePage(epub: Uint8Array): Uint8Array {
+  // Kepubify recognizes a first filename containing "title" and skips its blank title page.
+  const chapter = 'text/chapter-1.xhtml';
+  const titlePage = 'text/gazette-title.xhtml';
+  const files = unzipSync(epub);
+  files['EPUB/' + titlePage] = files['EPUB/' + chapter];
+  delete files['EPUB/' + chapter];
+  for (const path of ['EPUB/content.opf', 'EPUB/nav.xhtml']) {
+    files[path] = strToU8(strFromU8(files[path]).replaceAll(chapter, titlePage));
+  }
+  const { mimetype, ...contents } = files;
+  return zipSync({ mimetype: [mimetype, { level: 0 }], ...contents });
 }

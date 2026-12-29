@@ -4,12 +4,12 @@ A private Regency-style morning newspaper for Kobo.
 
 ## Supported sources
 
-- **Google Calendar** — today's events.
-- **Gmail** — recent messages marked Important and Unread.
+- **Calendar** — today's events from Google Calendar or Macro.
+- **Mail** — recent messages from Gmail or Macro, optionally filtered by labels.
 - **Telegram** — unread messages from unmuted channels, groups, and private chats.
 - **Open-Meteo** — today's Utrecht forecast.
 
-The Gazette sends selected Gmail previews and Telegram text to its configured
+The Gazette sends selected mail previews and Telegram text to its configured
 model. Calendar and weather are formatted directly.
 
 ## Local setup
@@ -27,6 +27,7 @@ the following sources.
 
 ### Google Calendar and Gmail
 
+Set `GAZETTE_EVENTS_PROVIDER=google` to enable Google Calendar and Gmail.
 For one account, create a Desktop OAuth client in [Google Auth Platform Personal mode](https://console.cloud.google.com/auth/overview/personal).
 Enable the Gmail and Google Calendar APIs. Authorize the client once through
 Google's Desktop OAuth flow with offline access and these scopes:
@@ -39,10 +40,40 @@ Save the authorized-user token JSON with `client_id`, `client_secret`, and
 `GAZETTE_GOOGLE_TOKEN` to its path. Keep the Desktop client JSON in `.local/`.
 Personal mode is limited to the account that created the client and is exempt
 from the seven-day Testing token expiration. The calendar defaults to primary.
-Gmail defaults to messages marked both Important and Unread in the last 24 hours.
-Set `GAZETTE_GMAIL_LABEL_IDS` to a comma-separated list to change the filter.
-An empty value includes messages regardless of label.
+Gmail reads messages from the last 24 hours. Set `GAZETTE_GMAIL_LABEL_IDS`
+to a comma-separated list such as `IMPORTANT,UNREAD` to filter by labels.
+An unset or empty value includes messages regardless of label.
 [Google's Personal mode guide](https://support.google.com/cloud/answer/15544987?hl=en#personal-mode)
+
+### Macro calendar and mail
+
+Connect the desired calendar and mailbox in Macro and create a key under
+**Settings → API keys**. To use Macro, set these values in the private
+`.local/gazette.env` on the Gazette host.
+
+```sh
+export GAZETTE_EVENTS_PROVIDER='macro'
+export MACRO_API_KEY='mak_…'
+export GAZETTE_MACRO_ACCOUNT='you@example.com'
+```
+
+Set `GAZETTE_EVENTS_PROVIDER` to `google`, `macro`, or `off` (the default).
+The same provider supplies both the calendar and mail. Choose `off` to omit
+both sections. The Gazette loads its Google token only in Google mode.
+
+Macro uses the configured account's primary calendar by default. To choose
+another calendar on that account, set `GAZETTE_MACRO_CALENDAR_ID` to its Macro
+calendar ID. Set `GAZETTE_MACRO_MAIL_LABEL_IDS` to a comma-separated list
+of provider label IDs such as `IMPORTANT,UNREAD`. An unset or empty value
+disables label filtering. Macro checks these labels at message level and
+uses a short excerpt of the synced message body. It scans
+recent threads in the selected mailbox, including archived threads visible
+to Macro, and checks up to 100 recent messages per thread. Results depend on
+what Macro has synced and which provider labels it exposes.
+
+Run `npm start` to review an edition before enabling the new settings for the
+scheduled publisher. The Calibre host still runs the daily job.
+[Macro SDK documentation](https://macro.com/sdk)
 
 ### Inference
 
